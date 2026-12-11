@@ -8,7 +8,7 @@
 		<version>4.2.0</version>
 		<relativePath/> <!-- lookup parent from repository -->
 	</parent>
-	<groupId>com.HCL</groupId>
+	<groupId>com.hcl</groupId>
 	<artifactId>InventoryManagement</artifactId>
 	<version>0.0.1-SNAPSHOT</version>
 	<name/>

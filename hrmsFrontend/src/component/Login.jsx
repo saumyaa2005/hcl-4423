@@ -1,17 +1,16 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { loginEmployee } from '../utils/api';
-import { 
-  LogIn, 
-  KeyRound, 
-  User, 
-  Eye, 
-  EyeOff, 
-  AlertCircle, 
-  CheckCircle2, 
-  ArrowRight,
-  ShieldCheck
+import {
+  LogIn,
+  KeyRound,
+  User,
+  Eye,
+  EyeOff,
+  AlertCircle,
+  CheckCircle2,
+  ArrowRight
 } from 'lucide-react';
 
 export default function Login() {
@@ -48,10 +47,9 @@ export default function Login() {
       if (result.success && result.employee) {
         setSuccessMsg('Authentication successful! Opening Dashboard...');
         loginUser(result.employee);
-        
         setTimeout(() => {
           navigate('/Dashboard');
-        }, 600);
+        }, 500);
       } else {
         setErrorMsg(result.message || 'Login failed. Please verify your credentials.');
       }
@@ -64,33 +62,26 @@ export default function Login() {
   };
 
   return (
-    <div className="container py-5 d-flex align-items-center justify-content-center" style={{ minHeight: 'calc(100vh - 120px)' }}>
+    <div className="container py-5 d-flex align-items-center justify-content-center" style={{ minHeight: 'calc(100vh - 110px)' }}>
       <div className="row justify-content-center w-100">
         <div className="col-12 col-md-8 col-lg-5 col-xl-4">
-          
-          {/* Header */}
           <div className="text-center mb-4">
-            <div 
+            <div
               className="d-inline-flex p-3 rounded-3 mb-2"
-              style={{
-                backgroundColor: '#eff6ff',
-                color: '#2563eb'
-              }}
+              style={{ backgroundColor: '#eff6ff', color: '#2563eb' }}
             >
               <LogIn size={28} />
             </div>
-            <h2 className="fw-bold text-dark mb-1" style={{ fontSize: '1.65rem' }}>Employee Login</h2>
-            <p className="text-secondary small">Enter your Employee ID or Email to sign in</p>
+            <h2 className="fw-bold text-dark mb-1" style={{ fontSize: '1.65rem' }}>Employee Sign In</h2>
+            <p className="text-secondary small">Sign in via API Gateway (:8080) with Employee ID or Email</p>
           </div>
 
-          {/* Clean Card */}
-          <div className="clean-card p-4 p-md-4">
-            
+          <div className="clean-card p-4">
             {errorMsg && (
-              <div 
-                className="alert d-flex align-items-center gap-2 mb-3 py-2 px-3 rounded-2" 
-                style={{ 
-                  backgroundColor: '#fff1f2', 
+              <div
+                className="alert d-flex align-items-center gap-2 mb-3 py-2 px-3 rounded-2"
+                style={{
+                  backgroundColor: '#fff1f2',
                   border: '1px solid #fecdd3',
                   color: '#e11d48',
                   fontSize: '0.85rem'
@@ -102,10 +93,10 @@ export default function Login() {
             )}
 
             {successMsg && (
-              <div 
-                className="alert d-flex align-items-center gap-2 mb-3 py-2 px-3 rounded-2" 
-                style={{ 
-                  backgroundColor: '#ecfdf5', 
+              <div
+                className="alert d-flex align-items-center gap-2 mb-3 py-2 px-3 rounded-2"
+                style={{
+                  backgroundColor: '#ecfdf5',
                   border: '1px solid #a7f3d0',
                   color: '#047857',
                   fontSize: '0.85rem'
@@ -117,8 +108,6 @@ export default function Login() {
             )}
 
             <form onSubmit={handleLogin}>
-              
-              {/* Employee ID or Email */}
               <div className="hrms-input-group">
                 <label className="hrms-label" htmlFor="identifier">
                   Employee ID or Email
@@ -136,7 +125,6 @@ export default function Login() {
                 />
               </div>
 
-              {/* Password */}
               <div className="hrms-input-group">
                 <label className="hrms-label" htmlFor="password">
                   Password
@@ -163,7 +151,6 @@ export default function Login() {
                 </button>
               </div>
 
-              {/* Remember Me */}
               <div className="d-flex align-items-center justify-content-between mb-4">
                 <div className="form-check">
                   <input
@@ -177,17 +164,12 @@ export default function Login() {
                     Remember me
                   </label>
                 </div>
-                <span className="text-muted small" style={{ fontSize: '0.8rem' }}>
-                  Secure Login
+                <span className="text-muted small" style={{ fontSize: '0.78rem' }}>
+                  Gateway Auth
                 </span>
               </div>
 
-              {/* Submit Button */}
-              <button
-                type="submit"
-                className="btn-hrms-primary w-100 py-2"
-                disabled={loading}
-              >
+              <button type="submit" className="btn-hrms-primary w-100 py-2" disabled={loading}>
                 {loading ? (
                   <>
                     <span className="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
@@ -202,44 +184,50 @@ export default function Login() {
               </button>
             </form>
 
-            {/* Quick Demo Credentials Box */}
-            <div 
+            <div
               className="mt-4 p-3 rounded-2 text-center"
-              style={{
-                backgroundColor: '#f8fafc',
-                border: '1px solid #e2e8f0'
-              }}
+              style={{ backgroundColor: '#f8fafc', border: '1px solid #e2e8f0' }}
             >
-              <span className="text-secondary small d-block mb-1" style={{ fontSize: '0.78rem' }}>
-                Quick Test Account:
+              <span className="text-secondary small d-block mb-2" style={{ fontSize: '0.76rem', fontWeight: 600 }}>
+                Quick Test Accounts:
               </span>
-              <button
-                type="button"
-                className="btn btn-sm btn-outline-primary py-1 px-2 rounded-2"
-                style={{ fontSize: '0.78rem' }}
-                onClick={() => {
-                  setIdentifier('101');
-                  setPassword('Password123');
-                }}
-              >
-                Autofill (ID: 101 / Password123)
-              </button>
+              <div className="d-flex flex-wrap justify-content-center gap-2">
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline-primary py-1 px-2 rounded-2"
+                  style={{ fontSize: '0.76rem' }}
+                  onClick={() => {
+                    setIdentifier('101');
+                    setPassword('Password123');
+                  }}
+                >
+                  ID: 101 (Saumya)
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline-primary py-1 px-2 rounded-2"
+                  style={{ fontSize: '0.76rem' }}
+                  onClick={() => {
+                    setIdentifier('102');
+                    setPassword('Password123');
+                  }}
+                >
+                  ID: 102 (Rahul)
+                </button>
+              </div>
             </div>
 
-            {/* Registration link */}
             <div className="text-center mt-3 pt-3 border-top border-light">
               <span className="text-secondary small">Don't have an account? </span>
-              <Link 
-                to="/Registration" 
+              <Link
+                to="/Registration"
                 className="text-decoration-none fw-semibold"
                 style={{ color: '#2563eb', fontSize: '0.875rem' }}
               >
                 Register Here
               </Link>
             </div>
-
           </div>
-
         </div>
       </div>
     </div>

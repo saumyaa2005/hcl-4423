@@ -1,15 +1,17 @@
 package org.abes.hrmsdatabase.controller;
 
+import org.abes.hrmsdatabase.DTO.MonthlyAttendanceResponse;
 import org.abes.hrmsdatabase.model.Attendance;
 import org.abes.hrmsdatabase.service.AttendenceService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
 @RestController
 @CrossOrigin(origins = "*")
-@RequestMapping("v1/user/attendance")
+@RequestMapping({ "/v1/user/attendance", "/v1/user/api/attendance" })
 public class AttendanceController {
 
     @Autowired
@@ -44,5 +46,13 @@ public class AttendanceController {
     @GetMapping("/findById/{attendanceId}")
     public Attendance getAttendanceById(@PathVariable Long attendanceId) {
         return attendenceService.getAttendanceById(attendanceId);
+    }
+
+    @GetMapping("/employee/{empId}/monthly")
+    public ResponseEntity<MonthlyAttendanceResponse> getMonthlyAttendance(
+            @PathVariable long empId,
+            @RequestParam int month,
+            @RequestParam int year) {
+        return ResponseEntity.ok(attendenceService.getMonthlyAttendance(empId, month, year));
     }
 }

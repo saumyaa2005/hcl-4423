@@ -1,5 +1,6 @@
 package org.abes.hrmsdatabase.service;
 
+import org.abes.hrmsdatabase.DTO.MonthlyAttendanceResponse;
 import org.abes.hrmsdatabase.model.Attendance;
 import org.abes.hrmsdatabase.model.Employee;
 import org.abes.hrmsdatabase.repository.AttendenceRepository;
@@ -9,6 +10,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.YearMonth;
 import java.util.List;
 
 @Service
@@ -98,5 +100,28 @@ public class AttendenceService {
             return attendenceRepository.findByEmployeeAndAttendancedate(employee, LocalDate.now()).orElse(null);
         }
         return null;
+    }
+
+    public MonthlyAttendanceResponse getMonthlyAttendance(long empId, int month, int year) {
+        if (month < 1 || month > 12) {
+            throw new IllegalArgumentException("Invalid month");
+        }
+
+        YearMonth yearMonth = YearMonth.of(year, month);
+        LocalDate startDate = yearMonth.atDay(1);
+        LocalDate endDate = yearMonth.atEndOfMonth();
+
+        Employee employee = employeeRepository.findById(empId)
+                .orElseThrow(() -> new RuntimeException("Employee not found"));
+
+        long presentDays = attendenceRepository.countPresentDays(empId, startDate, endDate);
+
+        return new MonthlyAttendanceResponse(
+                employee.getEmp_id(),
+                employee.getEmp_name(),
+                employee.getDesignation(),
+                month,
+                year,
+                Math.toIntExact(presentDays));
     }
 }

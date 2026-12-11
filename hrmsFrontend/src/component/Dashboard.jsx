@@ -1,67 +1,107 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useState, useEffect, useMemo } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { 
-  markAttendance, 
-  punchOutAttendance, 
-  getEmployeeAttendanceHistory, 
-  getTodayAttendance 
+import {
+  markAttendance,
+  punchOutAttendance,
+  getEmployeeAttendanceHistory,
+  getTodayAttendance,
+  getMonthlyAttendanceSummary,
+  getPayrollHistory,
+  getEmployeeDetails,
+  updateEmployeeDesignation,
+  deleteEmployeeById,
+  getAttendanceById
 } from '../utils/api';
 import confetti from 'canvas-confetti';
-import { 
-  Clock, 
-  Calendar, 
-  CheckCircle2, 
-  AlertCircle, 
-  User, 
-  Briefcase, 
-  Layers, 
-  Mail, 
-  IdCard, 
-  Search, 
-  Download, 
-  RefreshCw, 
-  ShieldCheck, 
-  Play, 
-  Square, 
-  ArrowRight
+import {
+  Clock,
+  Calendar,
+  CheckCircle2,
+  AlertCircle,
+  User,
+  Briefcase,
+  Layers,
+  Mail,
+  IdCard,
+  Search,
+  Download,
+  RefreshCw,
+  ShieldCheck,
+  Play,
+  Square,
+  ArrowRight,
+  Wallet,
+  TrendingUp,
+  Trash2,
+  Award,
+  X
 } from 'lucide-react';
 
+function getTodayLocalStr() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function formatINR(value) {
+  if (value === null || value === undefined || isNaN(Number(value))) return '₹0.00';
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    maximumFractionDigits: 2
+  }).format(Number(value));
+}
+
 export default function Dashboard() {
-  const { user } = useAuth();
+  const { user, loginUser, logoutUser } = useAuth();
   const navigate = useNavigate();
 
-  // Clock state
   const [currentTime, setCurrentTime] = useState(new Date());
-
-  // Attendance state
   const [history, setHistory] = useState([]);
   const [todayRecord, setTodayRecord] = useState(null);
+  const [monthlySummary, setMonthlySummary] = useState(null);
+  const [payrollHistory, setPayrollHistory] = useState([]);
+  const [selectedMonth, setSelectedMonth] = useState(new Date().getMonth() + 1);
+  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
+
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
   const [workMode, setWorkMode] = useState('Work From Office');
   const [customComment, setCustomComment] = useState('');
   const [alert, setAlert] = useState(null);
-
-  // Search & Filter state
   const [searchQuery, setSearchQuery] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [selectedRecord, setSelectedRecord] = useState(null);
 
-  // Clock tick
   useEffect(() => {
     const timer = setInterval(() => setCurrentTime(new Date()), 1000);
     return () => clearInterval(timer);
   }, []);
 
-  // Fetch data
   const fetchData = async () => {
     if (!user || !user.emp_id) return;
     setLoading(true);
     try {
-      const records = await getEmployeeAttendanceHistory(user.emp_id);
-      setHistory(Array.isArray(records) ? records : []);
+      const [records, monthlyRes, payrolls, freshProfile] = await Promise.all([
+        getEmployeeAttendanceHistory(user.emp_id),
+        getMonthlyAttendanceSummary(user.emp_id, selectedMonth, selectedYear),
+        getPayrollHistory(user.emp_id),
+        getEmployeeDetails(user.emp_id)
+      ]);
 
-      const today = new Date().toISOString().split('T')[0];
-      const foundToday = records.find(r => r.attendancedate === today);
+      const safeRecords = Array.isArray(records) ? records : [];
+      setHistory(safeRecords);
+      setMonthlySummary(monthlyRes.success ? monthlyRes.data : null);
+      setPayrollHistory(Array.isArray(payrolls) ? payrolls : []);
+      if (freshProfile && freshProfile.emp_id) {
+        loginUser(freshProfile);
+      }
+
+      const todayStr = getTodayLocalStr();
+      const foundToday = safeRecords.find((r) => r.attendancedate === todayStr);
       if (foundToday) {
         setTodayRecord(foundToday);
       } else {
@@ -76,12 +116,46 @@ export default function Dashboard() {
   };
 
   useEffect(() => {
-    if (user && user.emp_id) {
-      fetchData();
-    }
-  }, [user]);
+    if (!user?.emp_id) return;
+    let active = true;
+    (async () => {
+      try {
+        const [records, monthlyRes, payrolls, freshProfile] = await Promise.all([
+          getEmployeeAttendanceHistory(user.emp_id),
+          getMonthlyAttendanceSummary(user.emp_id, selectedMonth, selectedYear),
+          getPayrollHistory(user.emp_id),
+          getEmployeeDetails(user.emp_id)
+        ]);
+        if (!active) return;
 
-  // Format Helpers
+        const safeRecords = Array.isArray(records) ? records : [];
+        setHistory(safeRecords);
+        setMonthlySummary(monthlyRes.success ? monthlyRes.data : null);
+        setPayrollHistory(Array.isArray(payrolls) ? payrolls : []);
+        if (freshProfile && freshProfile.emp_id) {
+          loginUser(freshProfile);
+        }
+
+        const todayStr = getTodayLocalStr();
+        const foundToday = safeRecords.find((r) => r.attendancedate === todayStr);
+        if (foundToday) {
+          setTodayRecord(foundToday);
+        } else {
+          const directToday = await getTodayAttendance(user.emp_id);
+          if (active) setTodayRecord(directToday);
+        }
+      } catch (err) {
+        console.error('Failed to load dashboard data:', err);
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.emp_id, selectedMonth, selectedYear]);
+
   const formatTime = (timeStr) => {
     if (!timeStr) return '--:--';
     try {
@@ -118,47 +192,40 @@ export default function Dashboard() {
     return `${hours}h ${minutes}m`;
   };
 
-  // Live Duration
   const activeSessionDuration = useMemo(() => {
     if (!todayRecord || !todayRecord.inTime || todayRecord.outTime) return null;
     return calculateHours(todayRecord.inTime, currentTime.toISOString());
   }, [todayRecord, currentTime]);
 
-  // Punch In
+  const latestPayroll = useMemo(() => {
+    if (!payrollHistory.length) return null;
+    return [...payrollHistory].sort((a, b) => (b.year * 100 + b.month) - (a.year * 100 + a.month))[0];
+  }, [payrollHistory]);
+
   const handlePunchIn = async () => {
     if (!user || !user.emp_id) return;
     setActionLoading(true);
     setAlert(null);
 
-    const comment = customComment.trim() 
-      ? `${workMode} - ${customComment.trim()}`
-      : workMode;
+    const comment = customComment.trim() ? `${workMode} - ${customComment.trim()}` : workMode;
 
     try {
       const result = await markAttendance(user.emp_id, comment);
       if (result.success) {
-        setAlert({ type: 'success', text: 'Attendance marked successfully! Have a great day.' });
+        setAlert({ type: 'success', text: 'Attendance marked successfully via API Gateway!' });
         setCustomComment('');
-        
-        confetti({
-          particleCount: 60,
-          spread: 60,
-          origin: { y: 0.6 }
-        });
-
+        confetti({ particleCount: 55, spread: 60, origin: { y: 0.65 } });
         await fetchData();
       } else {
         setAlert({ type: 'error', text: result.message || 'Could not mark attendance.' });
       }
-    } catch (err) {
-      console.error(err);
+    } catch {
       setAlert({ type: 'error', text: 'Connection error while marking attendance.' });
     } finally {
       setActionLoading(false);
     }
   };
 
-  // Punch Out
   const handlePunchOut = async () => {
     if (!user || !user.emp_id) return;
     setActionLoading(true);
@@ -169,25 +236,61 @@ export default function Dashboard() {
     try {
       const result = await punchOutAttendance(user.emp_id, comment);
       if (result.success) {
-        setAlert({ type: 'success', text: 'Punch out recorded successfully! Have a restful evening.' });
+        setAlert({ type: 'success', text: 'Punch out recorded successfully!' });
         setCustomComment('');
         await fetchData();
       } else {
         setAlert({ type: 'error', text: result.message || 'Could not record punch out.' });
       }
-    } catch (err) {
-      console.error(err);
+    } catch {
       setAlert({ type: 'error', text: 'Connection error while recording punch out.' });
     } finally {
       setActionLoading(false);
     }
   };
 
-  // Export to CSV
+  const handlePromote = async () => {
+    if (!user?.emp_id) return;
+    setActionLoading(true);
+    setAlert(null);
+    const res = await updateEmployeeDesignation(user.emp_id);
+    if (res.success) {
+      setAlert({ type: 'success', text: res.message || 'Employee designation updated to Senior Manager!' });
+      await fetchData();
+    } else {
+      setAlert({ type: 'error', text: res.message || 'Failed to update designation.' });
+    }
+    setActionLoading(false);
+  };
+
+  const handleDeleteAccount = async () => {
+    if (!user?.emp_id) return;
+    setActionLoading(true);
+    const res = await deleteEmployeeById(user.emp_id);
+    if (res.success) {
+      logoutUser();
+      navigate('/Registration');
+    } else {
+      setAlert({
+        type: 'error',
+        text: res.message || 'Could not delete employee (check if attendance records exist).'
+      });
+      setConfirmDelete(false);
+    }
+    setActionLoading(false);
+  };
+
+  const handleInspectRecord = async (attendanceId) => {
+    if (!attendanceId) return;
+    const record = await getAttendanceById(attendanceId);
+    if (record) setSelectedRecord(record);
+  };
+
   const exportToCSV = () => {
     if (!history.length) return;
-    const headers = ['Date', 'In Time', 'Out Time', 'Duration', 'Comment'];
-    const rows = history.map(item => [
+    const headers = ['Attendance ID', 'Date', 'In Time', 'Out Time', 'Duration', 'Comment'];
+    const rows = history.map((item) => [
+      item.attendanceId || '',
       item.attendancedate,
       formatTime(item.inTime),
       item.outTime ? formatTime(item.outTime) : 'In Progress',
@@ -195,48 +298,46 @@ export default function Dashboard() {
       `"${item.comment || 'Present'}"`
     ]);
 
-    const csvContent = 'data:text/csv;charset=utf-8,' 
-      + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
-
-    const encodedUri = encodeURI(csvContent);
+    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
     const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
+    link.setAttribute('href', encodeURI(csvContent));
     link.setAttribute('download', `Attendance_Report_Emp_${user.emp_id}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
   };
 
-  // Filtered History
   const filteredHistory = useMemo(() => {
-    return history.filter(item => {
-      return !searchQuery ||
-        (item.attendancedate && item.attendancedate.toLowerCase().includes(searchQuery.toLowerCase())) ||
-        (item.comment && item.comment.toLowerCase().includes(searchQuery.toLowerCase()));
-    });
+    return [...history]
+      .sort((a, b) => (b.attendancedate || '').localeCompare(a.attendancedate || ''))
+      .filter((item) => {
+        if (!searchQuery) return true;
+        const q = searchQuery.toLowerCase();
+        return (
+          (item.attendancedate && item.attendancedate.toLowerCase().includes(q)) ||
+          (item.comment && item.comment.toLowerCase().includes(q)) ||
+          String(item.attendanceId || '').includes(q)
+        );
+      });
   }, [history, searchQuery]);
 
-  // If not logged in
   if (!user) {
     return (
-      <div className="container py-5 d-flex align-items-center justify-content-center" style={{ minHeight: 'calc(100vh - 120px)' }}>
-        <div className="clean-card text-center p-5" style={{ maxWidth: '440px' }}>
-          <div 
-            className="d-inline-flex p-3 rounded-circle mb-3"
-            style={{ backgroundColor: '#eff6ff', color: '#2563eb' }}
-          >
+      <div className="container py-5 d-flex align-items-center justify-content-center" style={{ minHeight: 'calc(100vh - 110px)' }}>
+        <div className="clean-card text-center p-5" style={{ maxWidth: '450px' }}>
+          <div className="d-inline-flex p-3 rounded-circle mb-3" style={{ backgroundColor: '#eff6ff', color: '#2563eb' }}>
             <ShieldCheck size={36} />
           </div>
-          <h4 className="fw-bold text-dark mb-2">Login Required</h4>
+          <h4 className="fw-bold text-dark mb-2">Employee Login Required</h4>
           <p className="text-secondary mb-4 small">
-            Please sign in with your employee account to view and mark attendance.
+            Please sign in with your employee ID or email to mark attendance, check monthly counts, and manage your profile.
           </p>
           <div className="d-flex flex-column gap-2">
-            <Link to="/Login" className="btn-hrms-primary w-100 justify-content-center">
+            <Link to="/Login" className="btn-hrms-primary w-100">
               <span>Sign In to Your Account</span>
               <ArrowRight size={16} />
             </Link>
-            <Link to="/Registration" className="btn-hrms-outline w-100 justify-content-center">
+            <Link to="/Registration" className="btn-hrms-outline w-100">
               Register New Employee
             </Link>
           </div>
@@ -246,11 +347,9 @@ export default function Dashboard() {
   }
 
   return (
-    <div className="container-fluid px-3 px-md-5 py-4">
-
-      {/* Alert Notification */}
+    <div className="container-fluid px-3 px-md-5 py-4" style={{ maxWidth: '1380px' }}>
       {alert && (
-        <div 
+        <div
           className="alert d-flex align-items-center justify-content-between py-2 px-3 rounded-2 mb-3 shadow-sm"
           style={{
             backgroundColor: alert.type === 'success' ? '#ecfdf5' : '#fff1f2',
@@ -263,119 +362,170 @@ export default function Dashboard() {
             {alert.type === 'success' ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
             <span className="fw-medium">{alert.text}</span>
           </div>
-          <button 
-            type="button" 
-            className="btn-close btn-sm" 
-            onClick={() => setAlert(null)}
-          ></button>
+          <button type="button" className="btn-close btn-sm" onClick={() => setAlert(null)}></button>
         </div>
       )}
 
-      {/* Clean Header Bar */}
+      {/* Employee Banner */}
       <div className="clean-card p-3 p-md-4 mb-4">
         <div className="row align-items-center g-3">
-          <div className="col-12 col-md-8 d-flex align-items-center gap-3">
-            <div style={{
-              width: '48px',
-              height: '48px',
-              borderRadius: '10px',
-              backgroundColor: '#2563eb',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: '1.25rem',
-              fontWeight: 700,
-              color: '#ffffff'
-            }}>
+          <div className="col-12 col-lg-7 d-flex align-items-center gap-3">
+            <div
+              style={{
+                width: '52px',
+                height: '52px',
+                borderRadius: '12px',
+                background: 'linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: '1.3rem',
+                fontWeight: 700,
+                color: '#ffffff',
+                flexShrink: 0
+              }}
+            >
               {user.emp_name ? user.emp_name.charAt(0).toUpperCase() : 'E'}
             </div>
             <div>
               <div className="d-flex align-items-center gap-2 flex-wrap">
-                <h4 className="fw-bold text-dark mb-0" style={{ fontSize: '1.4rem' }}>
+                <h4 className="fw-bold text-dark mb-0" style={{ fontSize: '1.35rem' }}>
                   {user.emp_name || `Employee #${user.emp_id}`}
                 </h4>
-                <span className="badge-glass badge-primary">
-                  ID: #{user.emp_id}
-                </span>
+                <span className="badge-glass badge-primary tabular-nums">ID #{user.emp_id}</span>
                 {user.designation && (
                   <span className="badge-glass badge-neutral">
-                    <Briefcase size={13} /> {user.designation}
+                    <Briefcase size={12} /> {user.designation}
                   </span>
                 )}
                 {user.stack && (
                   <span className="badge-glass badge-present">
-                    <Layers size={13} /> {user.stack}
+                    <Layers size={12} /> {user.stack}
                   </span>
                 )}
               </div>
               <p className="text-secondary small mb-0 mt-1">
-                {user.email || 'Employee Profile'} • Human Resources Portal
+                {user.email || 'Employee Profile'} • Connected via Gateway :8080
               </p>
             </div>
           </div>
 
-          <div className="col-12 col-md-4 d-flex justify-content-md-end align-items-center gap-2">
-            <button 
-              onClick={fetchData} 
-              className="btn btn-hrms-outline btn-sm d-flex align-items-center gap-1"
-              title="Refresh attendance records"
-              disabled={loading}
-            >
+          <div className="col-12 col-lg-5 d-flex flex-wrap justify-content-lg-end align-items-center gap-2">
+            <button onClick={fetchData} className="btn-hrms-outline py-1 px-3" disabled={loading}>
               <RefreshCw size={14} className={loading ? 'spin-icon' : ''} />
               <span>Refresh</span>
             </button>
-            <button 
-              onClick={exportToCSV} 
-              className="btn btn-hrms-outline btn-sm d-flex align-items-center gap-1"
-              title="Export records to CSV"
-              disabled={!history.length}
-            >
+            <button onClick={exportToCSV} className="btn-hrms-outline py-1 px-3" disabled={!history.length}>
               <Download size={14} />
               <span>Export CSV</span>
             </button>
+            <Link to="/Payroll" className="btn-hrms-primary py-1 px-3">
+              <Wallet size={14} />
+              <span>Open Payroll</span>
+            </Link>
           </div>
         </div>
       </div>
 
-      {/* Main Grid: Clock & Punch Action */}
+      {/* KPI Summary Strip */}
+      <div className="row g-3 mb-4">
+        <div className="col-6 col-lg-3">
+          <div className="kpi-card h-100">
+            <div className="d-flex align-items-center justify-content-between mb-2">
+              <span className="text-secondary small fw-semibold">Monthly Present</span>
+              <Calendar size={16} color="#2563eb" />
+            </div>
+            <div className="fw-bold text-dark tabular-nums" style={{ fontSize: '1.75rem' }}>
+              {monthlySummary ? monthlySummary.presentDays : 0}
+              <span className="text-secondary fw-normal fs-6 ms-1">days</span>
+            </div>
+            <span className="text-muted" style={{ fontSize: '0.75rem' }}>
+              {new Date(selectedYear, selectedMonth - 1).toLocaleString('en-US', { month: 'short' })} {selectedYear} (via /monthly)
+            </span>
+          </div>
+        </div>
+
+        <div className="col-6 col-lg-3">
+          <div className="kpi-card h-100">
+            <div className="d-flex align-items-center justify-content-between mb-2">
+              <span className="text-secondary small fw-semibold">Total Logs</span>
+              <Clock size={16} color="#059669" />
+            </div>
+            <div className="fw-bold text-dark tabular-nums" style={{ fontSize: '1.75rem' }}>
+              {history.length}
+            </div>
+            <span className="text-muted" style={{ fontSize: '0.75rem' }}>
+              Total attendance entries
+            </span>
+          </div>
+        </div>
+
+        <div className="col-6 col-lg-3">
+          <div className="kpi-card h-100">
+            <div className="d-flex align-items-center justify-content-between mb-2">
+              <span className="text-secondary small fw-semibold">Completed Shifts</span>
+              <CheckCircle2 size={16} color="#0f766e" />
+            </div>
+            <div className="fw-bold text-dark tabular-nums" style={{ fontSize: '1.75rem' }}>
+              {history.filter((h) => h.outTime).length}
+            </div>
+            <span className="text-muted" style={{ fontSize: '0.75rem' }}>
+              Both punch-in & punch-out
+            </span>
+          </div>
+        </div>
+
+        <div className="col-6 col-lg-3">
+          <div className="kpi-card h-100">
+            <div className="d-flex align-items-center justify-content-between mb-2">
+              <span className="text-secondary small fw-semibold">Latest Net Salary</span>
+              <TrendingUp size={16} color="#4f46e5" />
+            </div>
+            <div className="fw-bold text-dark tabular-nums" style={{ fontSize: '1.55rem' }}>
+              {latestPayroll ? formatINR(latestPayroll.netSalary) : 'Not Run'}
+            </div>
+            <span className="text-muted" style={{ fontSize: '0.75rem' }}>
+              {latestPayroll ? `Period ${latestPayroll.month}/${latestPayroll.year}` : 'Run in Payroll Studio'}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Main Workspace Grid */}
       <div className="row g-4 mb-4">
-        
-        {/* Attendance Action Card */}
+        {/* Daily Punch In / Out */}
         <div className="col-12 col-lg-7 col-xl-8">
           <div className="clean-card p-4 h-100">
-            
-            <div className="d-flex align-items-center justify-content-between mb-3">
+            <div className="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
               <div className="d-flex align-items-center gap-2">
-                <div className="pulse-dot" style={{ backgroundColor: todayRecord?.outTime ? '#0891b2' : todayRecord ? '#d97706' : '#059669' }}></div>
+                <div
+                  className="pulse-dot"
+                  style={{ backgroundColor: todayRecord?.outTime ? '#0891b2' : todayRecord ? '#d97706' : '#059669' }}
+                ></div>
                 <span className="text-secondary fw-bold small text-uppercase" style={{ letterSpacing: '0.5px' }}>
-                  Today's Attendance Status
+                  Today's Attendance Tracker
                 </span>
               </div>
 
-              {/* Status Badge */}
               {todayRecord?.outTime ? (
                 <span className="badge-glass badge-completed">
                   <CheckCircle2 size={13} /> Shift Completed
                 </span>
               ) : todayRecord ? (
                 <span className="badge-glass badge-active">
-                  <Clock size={13} /> Checked In • Working
+                  <Clock size={13} /> Checked In • Active
                 </span>
               ) : (
-                <span className="badge-glass badge-present">
-                  Ready to Clock In
-                </span>
+                <span className="badge-glass badge-present">Ready to Clock In</span>
               )}
             </div>
 
             <div className="row align-items-center g-3 my-2">
-              
-              {/* Digital Clock */}
               <div className="col-12 col-md-6">
                 <div className="digital-clock">
                   {currentTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true })}
                 </div>
-                <div className="d-flex align-items-center gap-2 text-secondary mt-1 small">
+                <div className="d-flex align-items-center gap-2 text-secondary mt-2 small">
                   <Calendar size={15} />
                   <span>
                     {currentTime.toLocaleDateString([], { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
@@ -383,66 +533,59 @@ export default function Dashboard() {
                 </div>
 
                 {activeSessionDuration && (
-                  <div 
-                    className="mt-2 p-2 px-3 rounded-2 d-inline-flex align-items-center gap-2"
+                  <div
+                    className="mt-2 py-1 px-3 rounded-2 d-inline-flex align-items-center gap-2"
                     style={{ backgroundColor: '#fffbeb', border: '1px solid #fde68a' }}
                   >
-                    <Clock size={15} color="#b45309" />
-                    <span style={{ color: '#b45309', fontSize: '0.85rem', fontWeight: 600 }}>
-                      Session Duration: {activeSessionDuration}
+                    <Clock size={14} color="#b45309" />
+                    <span className="tabular-nums" style={{ color: '#b45309', fontSize: '0.82rem', fontWeight: 600 }}>
+                      Active Session: {activeSessionDuration}
                     </span>
                   </div>
                 )}
               </div>
 
-              {/* In / Out Info */}
               <div className="col-12 col-md-6">
-                <div className="p-3 rounded-2" style={{ backgroundColor: '#f8fafc', border: '1px solid #e2e8f0' }}>
+                <div className="p-3 rounded-3" style={{ backgroundColor: '#f8fafc', border: '1px solid #e2e8f0' }}>
                   <div className="row g-2 text-center">
                     <div className="col-6 border-end">
-                      <span className="text-secondary d-block" style={{ fontSize: '0.72rem', textTransform: 'uppercase', fontWeight: 600 }}>
+                      <span className="text-secondary d-block" style={{ fontSize: '0.7rem', textTransform: 'uppercase', fontWeight: 700 }}>
                         In Time
                       </span>
-                      <span className="fw-bold text-dark fs-6">
+                      <span className="fw-bold text-dark fs-6 tabular-nums">
                         {todayRecord?.inTime ? formatTime(todayRecord.inTime) : '--:--'}
                       </span>
                     </div>
                     <div className="col-6">
-                      <span className="text-secondary d-block" style={{ fontSize: '0.72rem', textTransform: 'uppercase', fontWeight: 600 }}>
+                      <span className="text-secondary d-block" style={{ fontSize: '0.7rem', textTransform: 'uppercase', fontWeight: 700 }}>
                         Out Time
                       </span>
-                      <span className="fw-bold text-dark fs-6">
-                        {todayRecord?.outTime ? formatTime(todayRecord.outTime) : (todayRecord ? 'Active' : '--:--')}
+                      <span className="fw-bold text-dark fs-6 tabular-nums">
+                        {todayRecord?.outTime ? formatTime(todayRecord.outTime) : todayRecord ? 'Working' : '--:--'}
                       </span>
                     </div>
                   </div>
-
                   {todayRecord?.comment && (
                     <div className="mt-2 pt-2 border-top text-center">
                       <span className="text-secondary small" style={{ fontSize: '0.78rem' }}>
-                        Note: <span className="text-dark fw-medium">{todayRecord.comment}</span>
+                        Note: <span className="text-dark fw-semibold">{todayRecord.comment}</span>
                       </span>
                     </div>
                   )}
                 </div>
               </div>
-
             </div>
 
-            {/* Attendance Buttons */}
             <div className="mt-4 pt-3 border-top">
-              
               {!todayRecord ? (
-                /* State 1: Punch In */
                 <div>
                   <div className="row g-2 mb-3">
                     <div className="col-12 col-md-5">
-                      <label className="hrms-label" style={{ fontSize: '0.75rem' }}>Work Location</label>
-                      <select 
-                        className="hrms-input-no-icon py-2" 
-                        value={workMode} 
+                      <label className="hrms-label">Work Location</label>
+                      <select
+                        className="hrms-input-no-icon"
+                        value={workMode}
                         onChange={(e) => setWorkMode(e.target.value)}
-                        style={{ fontSize: '0.875rem' }}
                       >
                         <option value="Work From Office">Work From Office</option>
                         <option value="Work From Home">Work From Home (Remote)</option>
@@ -450,23 +593,18 @@ export default function Dashboard() {
                       </select>
                     </div>
                     <div className="col-12 col-md-7">
-                      <label className="hrms-label" style={{ fontSize: '0.75rem' }}>Daily Task / Note (Optional)</label>
-                      <input 
-                        type="text" 
-                        className="hrms-input-no-icon py-2" 
-                        placeholder="e.g. Feature development & code review"
+                      <label className="hrms-label">Daily Task / Note (Optional)</label>
+                      <input
+                        type="text"
+                        className="hrms-input-no-icon"
+                        placeholder="e.g. Sprint feature delivery & API testing"
                         value={customComment}
                         onChange={(e) => setCustomComment(e.target.value)}
-                        style={{ fontSize: '0.875rem' }}
                       />
                     </div>
                   </div>
 
-                  <button 
-                    onClick={handlePunchIn}
-                    className="btn-hrms-emerald w-100 py-2"
-                    disabled={actionLoading}
-                  >
+                  <button onClick={handlePunchIn} className="btn-hrms-emerald w-100" disabled={actionLoading}>
                     {actionLoading ? (
                       <>
                         <span className="spinner-border spinner-border-sm me-2" role="status"></span>
@@ -481,25 +619,18 @@ export default function Dashboard() {
                   </button>
                 </div>
               ) : !todayRecord.outTime ? (
-                /* State 2: Punch Out */
                 <div>
                   <div className="mb-3">
-                    <label className="hrms-label" style={{ fontSize: '0.75rem' }}>Checkout Note (Optional)</label>
-                    <input 
-                      type="text" 
-                      className="hrms-input-no-icon py-2" 
-                      placeholder="e.g. Finished sprint tasks"
+                    <label className="hrms-label">Checkout Note (Optional)</label>
+                    <input
+                      type="text"
+                      className="hrms-input-no-icon"
+                      placeholder="e.g. Completed assigned tasks"
                       value={customComment}
                       onChange={(e) => setCustomComment(e.target.value)}
-                      style={{ fontSize: '0.875rem' }}
                     />
                   </div>
-
-                  <button 
-                    onClick={handlePunchOut}
-                    className="btn-hrms-amber w-100 py-2"
-                    disabled={actionLoading}
-                  >
+                  <button onClick={handlePunchOut} className="btn-hrms-amber w-100" disabled={actionLoading}>
                     {actionLoading ? (
                       <>
                         <span className="spinner-border spinner-border-sm me-2" role="status"></span>
@@ -514,160 +645,193 @@ export default function Dashboard() {
                   </button>
                 </div>
               ) : (
-                /* State 3: Completed */
-                <div 
-                  className="p-3 rounded-2 text-center" 
-                  style={{ backgroundColor: '#f0fdf4', border: '1px solid #bbf7d0' }}
-                >
+                <div className="p-3 rounded-3 text-center" style={{ backgroundColor: '#ecfdf5', border: '1px solid #a7f3d0' }}>
                   <p className="text-success fw-bold mb-1" style={{ fontSize: '0.95rem' }}>
-                    ✓ Today's Attendance is Fully Marked!
+                    ✓ Today's Attendance is Complete
                   </p>
                   <span className="text-secondary small">
-                    Total Time Worked Today: <span className="text-dark fw-bold">{calculateHours(todayRecord.inTime, todayRecord.outTime)}</span>
+                    Total Time Worked: <strong className="text-dark tabular-nums">{calculateHours(todayRecord.inTime, todayRecord.outTime)}</strong>
                   </span>
                 </div>
               )}
-
             </div>
-
           </div>
         </div>
 
-        {/* Employee Info & Stats */}
+        {/* Right Column: Monthly Attendance Query & Profile Actions */}
         <div className="col-12 col-lg-5 col-xl-4">
           <div className="d-flex flex-column gap-3 h-100">
-            
-            {/* Quick Metrics */}
-            <div className="row g-2">
-              <div className="col-6">
-                <div className="clean-card p-3 text-center">
-                  <span className="text-secondary small d-block mb-1" style={{ fontSize: '0.75rem', fontWeight: 600, textTransform: 'uppercase' }}>
-                    Days Recorded
-                  </span>
-                  <h3 className="fw-bold text-dark mb-0" style={{ fontSize: '1.65rem' }}>
-                    {history.length}
-                  </h3>
+            {/* Monthly Summary Widget */}
+            <div className="clean-card p-3">
+              <div className="d-flex align-items-center justify-content-between mb-2">
+                <h6 className="text-secondary fw-bold text-uppercase mb-0" style={{ fontSize: '0.73rem', letterSpacing: '0.5px' }}>
+                  Monthly Summary API
+                </h6>
+                <span className="badge-glass badge-primary">Live Count</span>
+              </div>
+              <div className="row g-2 mb-2">
+                <div className="col-7">
+                  <select
+                    className="hrms-input-no-icon py-1"
+                    value={selectedMonth}
+                    onChange={(e) => setSelectedMonth(Number(e.target.value))}
+                  >
+                    {Array.from({ length: 12 }, (_, idx) => (
+                      <option key={idx + 1} value={idx + 1}>
+                        {new Date(2026, idx).toLocaleString('en-US', { month: 'long' })}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="col-5">
+                  <input
+                    type="number"
+                    className="hrms-input-no-icon py-1 tabular-nums"
+                    value={selectedYear}
+                    min={2020}
+                    max={2035}
+                    onChange={(e) => setSelectedYear(Number(e.target.value))}
+                  />
                 </div>
               </div>
-
-              <div className="col-6">
-                <div className="clean-card p-3 text-center">
-                  <span className="text-secondary small d-block mb-1" style={{ fontSize: '0.75rem', fontWeight: 600, textTransform: 'uppercase' }}>
-                    Completed Shifts
-                  </span>
-                  <h3 className="fw-bold text-dark mb-0" style={{ fontSize: '1.65rem' }}>
-                    {history.filter(h => h.outTime).length}
-                  </h3>
-                </div>
+              <div className="p-2 px-3 rounded-2 d-flex align-items-center justify-content-between" style={{ backgroundColor: '#f8fafc', border: '1px solid #e2e8f0' }}>
+                <span className="text-secondary small">Present Days</span>
+                <span className="fw-bold text-primary fs-5 tabular-nums">
+                  {monthlySummary ? monthlySummary.presentDays : 0}
+                </span>
               </div>
             </div>
 
-            {/* Profile Card */}
+            {/* Profile Card + Update/Delete Actions */}
             <div className="clean-card p-3 flex-grow-1">
-              <h6 className="text-secondary fw-bold text-uppercase small mb-3" style={{ letterSpacing: '0.4px', fontSize: '0.75rem' }}>
-                Employee Information
+              <h6 className="text-secondary fw-bold text-uppercase mb-3" style={{ letterSpacing: '0.5px', fontSize: '0.73rem' }}>
+                Employee Profile & Actions
               </h6>
 
-              <div className="d-flex flex-column gap-2">
+              <div className="d-flex flex-column gap-2 mb-3">
                 <div className="d-flex align-items-center justify-content-between py-1 border-bottom border-light">
                   <span className="text-secondary small d-flex align-items-center gap-1">
                     <IdCard size={14} /> ID
                   </span>
-                  <span className="text-dark fw-semibold small">
-                    #{user.emp_id}
-                  </span>
+                  <span className="text-dark fw-semibold small tabular-nums">#{user.emp_id}</span>
                 </div>
-
                 <div className="d-flex align-items-center justify-content-between py-1 border-bottom border-light">
                   <span className="text-secondary small d-flex align-items-center gap-1">
                     <User size={14} /> Name
                   </span>
-                  <span className="text-dark fw-semibold small">
-                    {user.emp_name || '--'}
-                  </span>
+                  <span className="text-dark fw-semibold small">{user.emp_name || '--'}</span>
                 </div>
-
                 <div className="d-flex align-items-center justify-content-between py-1 border-bottom border-light">
                   <span className="text-secondary small d-flex align-items-center gap-1">
                     <Mail size={14} /> Email
                   </span>
-                  <span className="text-dark fw-semibold small text-truncate" style={{ maxWidth: '160px' }}>
+                  <span className="text-dark fw-semibold small text-truncate" style={{ maxWidth: '170px' }}>
                     {user.email || '--'}
                   </span>
                 </div>
-
                 <div className="d-flex align-items-center justify-content-between py-1 border-bottom border-light">
                   <span className="text-secondary small d-flex align-items-center gap-1">
                     <Briefcase size={14} /> Designation
                   </span>
-                  <span className="text-dark fw-semibold small">
-                    {user.designation || 'Staff'}
-                  </span>
+                  <span className="text-dark fw-semibold small">{user.designation || 'Staff'}</span>
                 </div>
-
                 <div className="d-flex align-items-center justify-content-between py-1">
                   <span className="text-secondary small d-flex align-items-center gap-1">
                     <Layers size={14} /> Stack
                   </span>
-                  <span className="text-dark fw-semibold small">
-                    {user.stack || 'General'}
-                  </span>
+                  <span className="text-dark fw-semibold small">{user.stack || 'General'}</span>
                 </div>
               </div>
-            </div>
 
+              <div className="d-flex flex-wrap gap-2 pt-2 border-top">
+                <button
+                  type="button"
+                  onClick={handlePromote}
+                  className="btn-hrms-outline py-1 px-2 flex-grow-1"
+                  style={{ fontSize: '0.78rem' }}
+                  disabled={actionLoading}
+                  title="Calls PUT /v1/user/updateById/{emp_id}"
+                >
+                  <Award size={14} color="#2563eb" />
+                  <span>Promote (Senior Mgr)</span>
+                </button>
+                {!confirmDelete ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(true)}
+                    className="btn btn-outline-danger btn-sm d-flex align-items-center gap-1 py-1 px-2"
+                    style={{ fontSize: '0.78rem' }}
+                    disabled={actionLoading}
+                  >
+                    <Trash2 size={14} />
+                    <span>Delete</span>
+                  </button>
+                ) : (
+                  <div className="d-flex gap-1 w-100 mt-1">
+                    <button
+                      type="button"
+                      onClick={handleDeleteAccount}
+                      className="btn btn-danger btn-sm flex-grow-1"
+                      style={{ fontSize: '0.76rem' }}
+                      disabled={actionLoading}
+                    >
+                      Confirm Delete
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDelete(false)}
+                      className="btn btn-outline-secondary btn-sm"
+                      style={{ fontSize: '0.76rem' }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         </div>
-
       </div>
 
       {/* Attendance History Table */}
       <div className="clean-card p-4">
-        
-        {/* Table Toolbar */}
         <div className="row align-items-center g-3 mb-3">
           <div className="col-12 col-md-6">
-            <h5 className="fw-bold text-dark mb-0" style={{ fontSize: '1.15rem' }}>
-              Attendance History & Log
+            <h5 className="fw-bold text-dark mb-0" style={{ fontSize: '1.12rem' }}>
+              Personal Attendance Log
             </h5>
             <span className="text-secondary small">
-              All clock-in and clock-out timestamps recorded in the database
+              Click any Record ID to fetch details via <code>/findById/&#123;attendanceId&#125;</code>
             </span>
           </div>
 
           <div className="col-12 col-md-6 d-flex align-items-center justify-content-md-end gap-2">
-            <div className="position-relative" style={{ minWidth: '220px' }}>
-              <Search size={15} className="hrms-input-icon" style={{ top: '12px', left: '10px' }} />
+            <div className="position-relative" style={{ minWidth: '230px' }}>
+              <Search size={15} className="hrms-input-icon" style={{ top: '11px', left: '11px' }} />
               <input
                 type="text"
                 className="hrms-input py-1 ps-4"
-                placeholder="Search date or note..."
+                placeholder="Search date, ID, or note..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 style={{ fontSize: '0.85rem' }}
               />
             </div>
-
             {searchQuery && (
-              <button 
-                onClick={() => setSearchQuery('')}
-                className="btn btn-sm btn-outline-secondary"
-                style={{ fontSize: '0.8rem' }}
-              >
+              <button onClick={() => setSearchQuery('')} className="btn btn-sm btn-outline-secondary">
                 Clear
               </button>
             )}
           </div>
         </div>
 
-        {/* Table Content */}
         {loading ? (
           <div className="text-center py-5">
             <div className="spinner-border spinner-border-sm text-primary" role="status"></div>
             <p className="text-secondary mt-2 small">Loading attendance records...</p>
           </div>
         ) : filteredHistory.length === 0 ? (
-          <div className="text-center py-5 border rounded-2" style={{ borderColor: '#e2e8f0', backgroundColor: '#f8fafc' }}>
+          <div className="text-center py-5 border rounded-3" style={{ borderColor: '#e2e8f0', backgroundColor: '#f8fafc' }}>
             <Calendar size={36} className="text-secondary opacity-50 mb-2" />
             <h6 className="text-dark fw-bold mb-1">No Attendance Records Found</h6>
             <p className="text-secondary small mb-3">
@@ -684,11 +848,12 @@ export default function Dashboard() {
             <table className="hrms-table">
               <thead>
                 <tr>
+                  <th>Record ID</th>
                   <th>Date</th>
                   <th>Status</th>
                   <th>In Time</th>
                   <th>Out Time</th>
-                  <th>Total Duration</th>
+                  <th>Duration</th>
                   <th>Work Note</th>
                 </tr>
               </thead>
@@ -700,11 +865,19 @@ export default function Dashboard() {
                   return (
                     <tr key={item.attendanceId || index}>
                       <td>
+                        <button
+                          type="button"
+                          onClick={() => handleInspectRecord(item.attendanceId)}
+                          className="btn btn-sm btn-light border text-primary fw-semibold tabular-nums py-0 px-2"
+                          style={{ fontSize: '0.78rem' }}
+                        >
+                          #{item.attendanceId}
+                        </button>
+                      </td>
+                      <td>
                         <div className="d-flex align-items-center gap-2">
                           <Calendar size={14} color="#2563eb" />
-                          <span className="fw-medium text-dark">
-                            {formatDate(item.attendancedate)}
-                          </span>
+                          <span className="fw-medium text-dark tabular-nums">{formatDate(item.attendancedate)}</span>
                         </div>
                       </td>
                       <td>
@@ -718,25 +891,15 @@ export default function Dashboard() {
                           </span>
                         )}
                       </td>
-                      <td>
-                        <span className="text-dark fw-medium">
-                          {formatTime(item.inTime)}
-                        </span>
+                      <td className="tabular-nums fw-medium text-dark">{formatTime(item.inTime)}</td>
+                      <td className={`tabular-nums ${isCompleted ? 'fw-medium text-dark' : 'text-secondary'}`}>
+                        {isCompleted ? formatTime(item.outTime) : 'Active'}
                       </td>
                       <td>
-                        <span className={isCompleted ? 'text-dark fw-medium' : 'text-secondary'}>
-                          {isCompleted ? formatTime(item.outTime) : 'Pending / Active'}
-                        </span>
+                        <span className="badge-glass badge-neutral tabular-nums">{duration}</span>
                       </td>
                       <td>
-                        <span className="badge-glass badge-neutral">
-                          {duration}
-                        </span>
-                      </td>
-                      <td>
-                        <span className="text-secondary small">
-                          {item.comment || 'Present'}
-                        </span>
+                        <span className="text-secondary small">{item.comment || 'Present'}</span>
                       </td>
                     </tr>
                   );
@@ -745,9 +908,52 @@ export default function Dashboard() {
             </table>
           </div>
         )}
-
       </div>
 
+      {/* Attendance Record Detail Modal */}
+      {selectedRecord && (
+        <div className="hrms-modal-backdrop" onClick={() => setSelectedRecord(null)}>
+          <div className="hrms-modal-dialog p-4" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '460px' }}>
+            <div className="d-flex align-items-center justify-content-between pb-3 border-bottom mb-3">
+              <div>
+                <h6 className="fw-bold text-dark mb-0">Attendance Entry #{selectedRecord.attendanceId}</h6>
+                <span className="text-secondary" style={{ fontSize: '0.76rem' }}>
+                  Fetched from GET /v1/user/api/attendance/findById/{selectedRecord.attendanceId}
+                </span>
+              </div>
+              <button type="button" className="btn btn-sm btn-light" onClick={() => setSelectedRecord(null)}>
+                <X size={16} />
+              </button>
+            </div>
+            <div className="d-flex flex-column gap-2 small">
+              <div className="d-flex justify-content-between py-1 border-bottom">
+                <span className="text-secondary">Employee</span>
+                <span className="fw-semibold text-dark">
+                  {selectedRecord.employee?.emp_name || `ID #${selectedRecord.employee?.emp_id}`}
+                </span>
+              </div>
+              <div className="d-flex justify-content-between py-1 border-bottom">
+                <span className="text-secondary">Date</span>
+                <span className="fw-semibold text-dark tabular-nums">{selectedRecord.attendancedate}</span>
+              </div>
+              <div className="d-flex justify-content-between py-1 border-bottom">
+                <span className="text-secondary">In Time</span>
+                <span className="fw-semibold text-dark tabular-nums">{formatTime(selectedRecord.inTime)}</span>
+              </div>
+              <div className="d-flex justify-content-between py-1 border-bottom">
+                <span className="text-secondary">Out Time</span>
+                <span className="fw-semibold text-dark tabular-nums">
+                  {selectedRecord.outTime ? formatTime(selectedRecord.outTime) : 'Pending'}
+                </span>
+              </div>
+              <div className="d-flex justify-content-between py-1">
+                <span className="text-secondary">Work Note</span>
+                <span className="fw-semibold text-dark">{selectedRecord.comment || 'Present'}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

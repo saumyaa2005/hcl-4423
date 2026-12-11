@@ -1,4 +1,3 @@
-import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import Navbar from './component/Navbar';
@@ -6,6 +5,8 @@ import Home from './component/Home';
 import Login from './component/Login';
 import Registration from './component/Registration';
 import Dashboard from './component/Dashboard';
+import Payroll from './component/Payroll';
+import Directory from './component/Directory';
 
 function App() {
   return (
@@ -23,6 +24,10 @@ function App() {
               <Route path="/registration" element={<Registration />} />
               <Route path="/dashboard" element={<Dashboard />} />
               <Route path="/Dashboard" element={<Dashboard />} />
+              <Route path="/payroll" element={<Payroll />} />
+              <Route path="/Payroll" element={<Payroll />} />
+              <Route path="/directory" element={<Directory />} />
+              <Route path="/Directory" element={<Directory />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </main>

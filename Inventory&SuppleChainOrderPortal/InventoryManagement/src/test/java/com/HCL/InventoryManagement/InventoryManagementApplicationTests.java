@@ -1,4 +1,4 @@
-package com.HCL.InventoryManagement;
+package com.hcl.inventorymanagement;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
